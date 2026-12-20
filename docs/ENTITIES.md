@@ -390,6 +390,7 @@ Attributes of `camera.<P>_map` (the page reads all of these) [observed keys]:
 | `completed_segments`, `pending_segments` | lists of room ids: the one-element items of tail `combinecleanedarea` and `combinenotcleanedarea` of the newest live frame [Tasshack: `_split_combined_areas`]; null when no task is open |
 | `updated_at` | ISO time of the last **image** change. The page reloads the image when this changes, so pose updates must not touch it |
 | `map_id` | saved map id (header) |
+| `live_path` | the newest 40 points of the robot's path and the obstacles, §6.7 |
 
 `vacuum.<P>` gets `completed_segments` and `current_segment` from the same model. `sensor.<P>_current_room` state = the room `name`; `room_icon` is a fixed `mdi:home-outline` [inferred; nobody reads it].
 
@@ -413,6 +414,15 @@ The robot's path comes in the live tails' `tr`, each P-frame with only its new p
 - Passes: a "mopping after sweeping" job runs as two tasks. The sweep task ends at the dock with its own cleaning record, and the mop task opens about 20 s later, after emptying and a mop wash [observed, MOVA S70 Roller, fw 4.3.9, CleanGenius]. So a task that opens on the dock less than 5 minutes after a cleaning record that says completed, when the cleaning mode (4.23) read "mopping after sweeping" at some point while a task of this path was open, does not reset the path: its first point carries pass 2, and the text holds the mark `P2,0` (the integration's parser skips it). One mop pass per path; the state going back and forth before the first mop point adds no second mark; any other task opening resets, so a stopped job (no completed record) followed by a new clean starts again. Whether the mop pass's points come as `W` or `M` on this model is [unverified]; the pass mark does not depend on it.
 - Obstacles: the newest `laser_obstacle` of the task, as `[x, y, type]` (ints, at most 50; type null for an entry of only `[x, y]`); entries that do not parse are skipped.
 - Unit: `k` is 1 or 10, the factor that puts more points inside the saved map (mm) [inferred; points are served as the robot sent them, multiply by `k`]. Obstacles are served in mm as sent.
+
+`GET /api/map/path` (web port, peer class `ha`). It answers from what the add-on already holds and never calls the robot, so polling it during a clean costs the robot nothing:
+
+| Query | Answer |
+|---|---|
+| none, or `since=<n>&id=<id>` | `{"id": <path id>, "from": <index of the first point served>, "n": <index after the last point>, "k": 1 or 10, "points": [...], "obstacles": [[x, y, type], ...]}`. With the current `id` the points from index `since` on; with another id, a bad `since` or one outside the kept points, everything kept. Indexes count from the path's start; the id also changes at each add-on start, so a reader whose id differs fetches again from 0 |
+
+
+`camera.<P>_map` attribute `live_path`: the answer above for the newest 40 points, so a card follows the path from the pushed attributes without polling and fetches the route only to fill a gap. Small on purpose: HA's recorder stores every attribute change of the camera, and leaves out attributes over 16 kB.
 
 ## 7. Safety
 

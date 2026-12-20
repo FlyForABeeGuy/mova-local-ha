@@ -35,10 +35,16 @@ GET /api/map (peer "ha"), the selected saved map of upload /9, the map MapEdit e
                                          # (walls_info); None hides the walls-and-doors section
     With "map" false only "reason", "destructive_enabled" and "maps" are filled.
 GET /api/map/image (peer "ha"): the PNG of the same mapimg.build, so the numbers above match its pixels.
+GET /api/map/path (peer "ha"): the robot's path and obstacles of the current or last clean (forward.path_view;
+    shape in ENTITIES §6.7). Query: `since` (int) and `id` (the path id the caller holds) for the new points only.
+    It answers from what the add-on holds (memory, map_path.txt) and never calls the robot.
 
 Wiring (slice W, __main__.py), one line in the provider list (edit = the mapedit.MapEdit instance):
-    providers = [..., ui.map.MapPage(forward.saved_map_file, lambda: forward.live, lambda: edit.destructive_enabled)]
+    providers = [..., ui.map.MapPage(forward.saved_map_file, lambda: forward.live, lambda: edit.destructive_enabled,
+                                    forward)]
 """
+import re
+import urllib.parse
 from pathlib import Path
 
 from .. import entities, mapdata, mapimg
@@ -104,15 +110,18 @@ class MapPage:
     commands = {}
     send_commands = {}
 
-    def __init__(self, saved_file, live_frame, destructive_enabled=lambda: False):
-        """saved_file(): path of upload /9 or None. live_frame(): newest live frames.Frame or None."""
+    def __init__(self, saved_file, live_frame, destructive_enabled=lambda: False, forward=None):
+        """saved_file(): path of upload /9 or None. live_frame(): newest live frames.Frame or None. forward: the
+        forward.Forward whose path GET /api/map/path serves."""
         self._saved_file, self._live_frame, self._destructive = saved_file, live_frame, destructive_enabled
+        self._forward = forward
         self._cache = None  # (/9 stat key, (saved list, selected entry, SavedMap or None, model or None))
         self.routes = {("GET", "/map"): (_file("map.html"), "ingress"),
                        ("GET", "/map.css"): (_file("map.css"), "ingress"),
                        ("GET", "/map.js"): (_file("map.js"), "ingress"),
                        ("GET", "/api/map"): (self._map, "ha"),
-                       ("GET", "/api/map/image"): (self._image, "ha")}
+                       ("GET", "/api/map/image"): (self._image, "ha"),
+                       ("GET", "/api/map/path"): (self._path, "ha")}
 
     def configs(self, ctx):
         return ()
@@ -177,3 +186,13 @@ class MapPage:
         if built is None:
             return 404, {"ok": False, "error": "no selected saved map"}, {}
         return 200, built.png, {"Content-Type": "image/png", "Cache-Control": "no-store"}
+
+    async def _path(self, ctx, req, body):
+        q = {k: v[0] for k, v in urllib.parse.parse_qs(req.query or "").items()}
+        f = self._forward
+        if f is None:
+            return 404, {"ok": False, "error": "no path"}, {}
+        since = q.get("since", "")
+        view = f.path_view(int(since) if re.fullmatch(r"[0-9]{1,9}", since) else 0, q.get("id"))
+        return 200, view, {}
+

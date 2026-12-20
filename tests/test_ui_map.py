@@ -485,7 +485,29 @@ def test_provider_shape():
     assert p.configs(None) == () and p.states(None) == {}
     assert {k: cls for k, (_, cls) in p.routes.items()} == {
         ("GET", "/map"): "ingress", ("GET", "/map.css"): "ingress", ("GET", "/map.js"): "ingress",
-        ("GET", "/api/map"): "ha", ("GET", "/api/map/image"): "ha"}
+        ("GET", "/api/map"): "ha", ("GET", "/api/map/image"): "ha", ("GET", "/api/map/path"): "ha"}
+
+
+def get_path(p, query=""):
+    return asyncio.run(p.routes[("GET", "/api/map/path")][0](ctx(), SimpleNamespace(query=query), None))
+
+
+def test_api_map_path_query(tmp_path):
+    from test_forward import forward_at, frame
+    assert get_path(page.MapPage(lambda: None, lambda: None))[0] == 404  # no forward wired
+    f = forward_at(tmp_path)
+    p = page.MapPage(lambda: None, lambda: None, forward=f)
+    f._collect(frame({"tr": "S0,0L1,0L1,0"}))
+    status, body, _ = get_path(p)
+    assert status == 200 and body["n"] == 3 and len(body["points"]) == 3
+    status, body, _ = get_path(p, f"since=2&id={f.path_id}")
+    assert body["from"] == 2 and body["points"] == [[2, 0, "s"]]
+    class NoRobot:  # the route answers from what the add-on holds: any use of the context (robot calls) fails
+        def __getattr__(self, name):
+            raise AssertionError(f"route used ctx.{name}")
+    assert asyncio.run(p.routes[("GET", "/api/map/path")][0](NoRobot(), SimpleNamespace(query=""), None))[0] == 200
+    for bad in ("since=-1", "since=x&id=1", "since=1e9", "since=1&id=" + "a" * 5000):  # a bad cursor: everything
+        assert get_path(p, bad)[1]["from"] == 0
 
 
 def test_api_map_without_a_saved_map(tmp_path):
