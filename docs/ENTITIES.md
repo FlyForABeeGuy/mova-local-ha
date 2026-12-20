@@ -358,6 +358,8 @@ The integration has five pixel layouts and picks one from the frame type, the ta
 | B, frame map | tail `fsm` = 1 | `p >> 2`, 1..60 | `p >> 2` = 63 | 62 floor, 61 unknown, `p & 3` = 3 carpet (HA-INTEGRATION §5.2) |
 | C, version 3 | tail has `saveMapId`, `cover`, `diff` or `curtain` | `p & 0x1F`, 1..30 | bits 5-6 = 1 or 2 (3 = hidden) | bit 7 = carpet; id 31 = floor without a room |
 
+A tail that picks C does not always mean C's bits: on a MOVA S70 Roller (fw 4.3.9, tail with `saveMapId`) bit 7 traces the room outlines and bit 6 marks two mats, as in layout A [observed: the saved map's histogram has 800 cells with bit 7, all on room borders, and two solid groups of 130 and 142 cells with bit 6]. So when the tail picks C, the cells with bit 7 and the cells with C's border bits (5-6) are compared: the group that borders the outside more is the border, and when that is bit 7 the map is read as A [inferred]. The `map_layout` option still overrides both.
+
 Output of the decoder for any layout: a grid `room[x][y]` with 0 outside, 1..63 room, 254 floor without a room, 255 wall. A room border pixel counts as its room for the bounding box and as wall for the image.
 
 Pixel index: `pixels[width × y + x]`, with `y` growing with the robot's y axis [Tasshack]. The image is flipped vertically (§6.6).
