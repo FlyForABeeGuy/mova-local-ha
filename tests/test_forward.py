@@ -10,7 +10,7 @@ from test_cloud_api import INTEGRATION, ROBOT_STATUS, SEND, api, app_ctx, comman
 from test_frames import inflate, raw_frame, to_text
 
 from mova_local import forward as fw
-from mova_local.forward import PATH_FILE, encode_path, laser_obstacles, parse_path
+from mova_local.forward import PATH_FILE, encode_path, laser_obstacles, parse_path, thin_path
 from mova_local.store import Store
 
 
@@ -220,6 +220,7 @@ def test_the_mop_pass_of_a_job_continues_the_path(tmp_path, monkeypatch):
     assert f.path_view(3, f.path_id)["points"] == [[10, 5, "w", 2]]
     g._collect(frame({"tr": "l3,3"}))
     assert g.points[-1] == [3, 3, "S", 2]
+    assert thin_path(f.points, 10) == f.points
     task(False, docked=True)
     task(True, docked=True)  # a third task soon after the mop pass: a new job
     assert f.points == []
@@ -321,6 +322,15 @@ def test_laser_obstacles_decoded_and_replaced_per_frame(tmp_path):
 def record(start, minutes=30, area=25, completed=1):
     return [{"piid": 8, "value": start}, {"piid": 2, "value": minutes}, {"piid": 3, "value": area},
             {"piid": 13, "value": completed}]
+
+
+def test_thinning_keeps_pieces_and_the_limit():
+    lane = [[0, 0, "S"]] + [[x, (x % 2) * 3] for x in range(1, 400)] + [[0, 500, "M"], [400, 500]]
+    out = thin_path(lane, 50)
+    assert len(out) <= 50 and out[0] == [0, 0, "S"] and [0, 500, "M"] in out and out[-1] == [400, 500]
+    assert thin_path(lane, 1000) == [[0, 0, "S"], [399, 3], [0, 500, "M"], [400, 500]]  # 3 mm wobble: gone
+    corner = [[0, 0, "S"], [100, 0], [100, 100]]
+    assert thin_path(corner, 10) == corner
 
 
 def test_path_survives_a_restart(tls_files, tmp_path):

@@ -1,6 +1,6 @@
 """Robot `/status/` pushes to the integration's status topic (PROTOCOL §4.4 step 6, §4.5): uid rewrite,
-map-id rewrite of live frames (6.1), and path collection for the synthetic I-frame and `GET /api/map/path`
-(ENTITIES §6.7).
+map-id rewrite of live frames (6.1), and path collection for the synthetic I-frame, `GET /api/map/path` and the
+tracks of past cleans from the robot's history maps (ENTITIES §6.7).
 
 No generic fan-out (PLAN §1), so this is the only path a robot push takes to the integration: every
 `/status/<DID>/...` publish from the robot session is copied to `/status/<DID>/<UID>/<MODEL>/<REGION>/`,
@@ -22,6 +22,7 @@ PATH_FILE = "map_path.txt"  # RULES §2
 PATH_POINTS = 8000  # PROTOCOL §4.5 step 4: points kept; past it the oldest tenth goes, whole tokens only
 TAIL_POINTS = 40  # newest points in the camera's `live_path` attribute (ENTITIES §6.7)
 OBSTACLES_MAX = 50  # laser_obstacle entries served
+TRACK_POINTS = 1500  # per past clean served, after thinning
 _TOKEN = re.compile(r"([MWSLlP])(-?\d{1,9}),(-?\d{1,9})")  # [Tasshack: dreame/map.py, the `tr` parser]; P ours
 PASS_GAP = 300  # s: a task that opens this soon after a "mopping after sweeping" task closed is its mop pass
 STARTS = "SWM"  # a piece starts here: sweep, sweep and mop, mop [Tasshack: types.py PathType]
@@ -376,6 +377,58 @@ def path_scale(saved, points):
     def inside(k):
         return sum(x0 <= p[0] * k <= x1 and y0 <= p[1] * k <= y1 for p in pts)
     return 10 if inside(10) > inside(1) else 1
+
+
+def _simplify(points, tol):
+    """Ramer-Douglas-Peucker: drop points closer than tol to the line between their neighbours."""
+    if len(points) < 3:
+        return list(points)
+    keep, stack = {0, len(points) - 1}, [(0, len(points) - 1)]
+    while stack:
+        i, j = stack.pop()
+        (ax, ay), (bx, by) = points[i][:2], points[j][:2]
+        dx, dy, far, at = bx - ax, by - ay, -1.0, None
+        norm = (dx * dx + dy * dy) ** 0.5
+        for k in range(i + 1, j):
+            px, py = points[k][:2]
+            d = abs(dy * (px - ax) - dx * (py - ay)) / norm if norm else ((px - ax) ** 2 + (py - ay) ** 2) ** 0.5
+            if d > far:
+                far, at = d, k
+        if at is not None and far > tol:
+            keep.add(at)
+            stack += [(i, at), (at, j)]
+    return [points[k] for k in sorted(keep)]
+
+
+def thin_path(points, limit, tol=10):
+    """points thinned piece by piece to at most limit (pieces keep their start and end), tol doubling as needed."""
+    pieces, cur = [], []
+    for p in points:
+        if len(p) >= 3 and cur:
+            pieces.append(cur)
+            cur = []
+        cur.append(p)
+    pieces += [cur] if cur else []
+    while True:
+        out = [p for piece in pieces for p in _simplify(piece, tol)]
+        # ponytail: with very many pieces (above about limit / 2) thinning cannot reach the limit and the newest
+        # points are kept; merge short pieces first if real tracks ever lose their start
+        if len(out) <= limit or tol > 100000:
+            return _chunk(out, len(out) - limit) if len(out) > limit else out
+        tol *= 2
+
+
+def history_track(frame):
+    """(points thinned to TRACK_POINTS, k, obstacles) of a history map (the frame a cleaning record names, event 4.1
+    piid 9): its tail carries that clean's whole `tr` and `laser_obstacle` [observed, MOVA S70 Roller, fw 4.3.9].
+    None when it has no path."""
+    tail = _tail(frame)
+    tr = tail.get("tr")
+    points = parse_path(tr) if isinstance(tr, str) else []
+    if not points:
+        return None
+    points = thin_path(points, TRACK_POINTS)
+    return points, path_scale(frame, points), laser_obstacles(tail.get("laser_obstacle"))
 
 
 def laser_obstacles(value):

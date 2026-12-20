@@ -405,7 +405,7 @@ Attributes of `camera.<P>_map` (the page reads all of these) [observed keys]:
 - Size: a flat palette image of a home is a few tens of kB; cap at 1 MB and log if exceeded (`mqtt_codec.MAX_PACKET` is 2 MiB).
 - Until a saved map decodes: no image, no attributes, camera unavailable through `<base>/avail/map`.
 
-### 6.7 Path and obstacles
+### 6.7 Path, obstacles and the paths of past cleans
 The robot's path comes in the live tails' `tr`, each P-frame with only its new piece: tokens `[SWML]x,y` and `lx,y` [Tasshack: dreame/map.py, types.py `PathType`]. `S`, `W` and `M` start a piece at an absolute point: sweep, sweep and mop, mop. `L` is a step relative to the point before it; `l` is an absolute point that continues the line, also from the previous frame. `laser_obstacle` is a list of `[x, y, type, possibility?, id?]`, the whole list in each frame that carries it [Tasshack: map.py]. On a MOVA S70 Roller (fw 4.3.9) every live push is a P-frame and the tail has `laser_obstacle`, not `ai_obstacle` [observed]. Units and the meaning of the letters on each model are [unverified]; the code picks the unit that fits the map (below).
 
 - Points: `[x, y]` = a line from the point before; `[x, y, kind]` = a piece of that kind starts here, with no line from the point before (the robot moved without cleaning, or the kind changed). In a served chunk a first point that continues a line carries its piece's kind in lower case (`"s"`, `"w"`, `"m"`), so a reader that missed the points before it can start a piece there. `[x, y, kind, 2]` starts the second pass of a job (below); later points belong to it.
@@ -419,10 +419,12 @@ The robot's path comes in the live tails' `tr`, each P-frame with only its new p
 
 | Query | Answer |
 |---|---|
-| none, or `since=<n>&id=<id>` | `{"id": <path id>, "from": <index of the first point served>, "n": <index after the last point>, "k": 1 or 10, "points": [...], "obstacles": [[x, y, type], ...]}`. With the current `id` the points from index `since` on; with another id, a bad `since` or one outside the kept points, everything kept. Indexes count from the path's start; the id also changes at each add-on start, so a reader whose id differs fetches again from 0 |
+| none, or `since=<n>&id=<id>` | `{"id": <path id>, "from": <index of the first point served>, "n": <index after the last point>, "k": 1 or 10, "points": [...], "obstacles": [[x, y, type], ...], "tracks": [<start time, epoch s>, ...]}`, `tracks` listing the past cleans whose history map is stored and not encrypted, newest first. With the current `id` the points from index `since` on; with another id, a bad `since` or one outside the kept points, everything kept. Indexes count from the path's start; the id also changes at each add-on start, so a reader whose id differs fetches again from 0 |
+| `track=<start time>` | that clean's path from its history map: `{"id": "t<start>", "from": 0, "n", "k", "points", "obstacles", "start", "map_id", "area" (m²), "minutes", "completed"}`, points thinned piece by piece (Ramer-Douglas-Peucker) to at most 1500; 404 `{"available": false, "reason"}` when the map is encrypted, not stored, or has no path |
 
+`camera.<P>_map` attribute `live_path`: the answer above for the newest 40 points (no `tracks`), so a card follows the path from the pushed attributes without polling and fetches the route only to fill a gap. Small on purpose: HA's recorder stores every attribute change of the camera, and leaves out attributes over 16 kB.
 
-`camera.<P>_map` attribute `live_path`: the answer above for the newest 40 points, so a card follows the path from the pushed attributes without polling and fetches the route only to fill a gap. Small on purpose: HA's recorder stores every attribute change of the camera, and leaves out attributes over 16 kB.
+Past cleans come from the robot's own history maps: at each cleaning record (event 4.1, §1) the robot uploads a map named by piid 9 (the gallery's `history_maps`), an I-frame whose tail carries that clean's whole `tr` and its `laser_obstacle` [observed, MOVA S70 Roller, fw 4.3.9: four history maps, `tr` of 15,135 characters for a 47 minute clean, 1,880 for a 5 minute one, empty for a 0 minute one; `laser_obstacle` with three `[x, y]` entries where the live frames had none]. The route decodes the map when asked, with the live path's parser and unit check; the add-on keeps no copy. A "mopping after sweeping" job gives two records and two maps, each its own entry; whether the mop pass's map also holds the sweep pass is [unverified]. A model that sends its history maps encrypted (`<object>,<key>`), or none, has no past cleans here.
 
 ## 7. Safety
 

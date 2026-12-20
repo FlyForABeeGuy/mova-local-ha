@@ -638,7 +638,8 @@ async def start(cfg, root, host=None):
         onboard.Onboard(store, options, camera=camera),  # the camera PIN routes (PLAN3 slice D)
         app.setup_routes,
         setup_page.SetupPage(),  # O4: "/", "/setup", "/setup.css", "/setup.js" (ingress)
-        map_page.MapPage(forward.saved_map_file, lambda: forward.live, lambda: edit.destructive_enabled, forward),  # F8
+        map_page.MapPage(forward.saved_map_file, lambda: forward.live, lambda: edit.destructive_enabled, forward,
+                         app_gallery),  # F8
         shortcuts.Shortcuts(guard, store, sel, functools.partial(rooms.selected_model, forward.saved_map_file)),  # PLAN3: shortcut edits (4/8), cruise schedules (8.5)
         cruise.Cruise(sel),
         FillLight(camera),  # PLAN3: fill light (10001/3), tease-pet sounds (7/2)
