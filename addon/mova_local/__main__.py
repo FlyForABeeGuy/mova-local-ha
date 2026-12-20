@@ -518,9 +518,10 @@ def _extra_robot(app, cfg, store, setup_mode):
     robot.firmware, robot.remember_firmware = store.last_firmware() or None, store.remember_firmware
     store.firmware = lambda: robot.firmware  # R22: pwd_proven holds for this firmware only
     camera = Camera(robot, store, cfg.camera_pin, cfg.rt_url)
-    forward = Forward(broker, store, cfg.device_uid, cfg.device_model, cfg.region)
+    forward = Forward(broker, store, cfg.device_uid, cfg.device_model, cfg.region, robot.cache)
     robot.on_properties(forward.push_properties)
     robot.on_event(store.append_event)
+    robot.on_event(forward.on_event)
     vault = mapvault.Vault(store)
     sel = functools.partial(rooms.selected_map_id, forward.saved_map_file)
     model = functools.partial(rooms.selected_model, forward.saved_map_file)
@@ -618,9 +619,10 @@ async def start(cfg, root, host=None):
     app.camera = camera = Camera(robot, store, cfg.camera_pin, cfg.rt_url)  # checks rt_url before anything listens
     if cfg.vendor == "dreame" and cfg.tx_product_key and cfg.tx_device_name:
         camera.tx_channel = f"{cfg.tx_product_key}/{cfg.tx_device_name}"
-    app.forward = forward = Forward(broker, store, cfg.device_uid, cfg.device_model, cfg.region)
+    app.forward = forward = Forward(broker, store, cfg.device_uid, cfg.device_model, cfg.region, robot.cache)
     robot.on_properties(forward.push_properties)
     robot.on_event(store.append_event)  # the one place events are persisted (HA-INTEGRATION §6)
+    robot.on_event(forward.on_event)
     vault = mapvault.Vault(store)
     app.setup_routes = SetupRoutes(app)
     sel = functools.partial(rooms.selected_map_id, forward.saved_map_file)  # selected map id (PLAN3 slice B)
